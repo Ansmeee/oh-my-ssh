@@ -41,8 +41,14 @@ export async function sampleProcessTraffic(pids: number[]): Promise<Map<number, 
   }
 }
 
+export interface TrafficRate {
+  uploadBytesPerSec: number;
+  downloadBytesPerSec: number;
+}
+
 export class TrafficRateTracker {
   private previous = new Map<number, ProcessTraffic & { at: number }>();
+  private rates = new Map<number, TrafficRate>();
   uploadBytesPerSec = 0;
   downloadBytesPerSec = 0;
 
@@ -51,17 +57,29 @@ export class TrafficRateTracker {
     let download = 0;
     for (const [pid, current] of sample) {
       const last = this.previous.get(pid);
+      let pidUpload = 0;
+      let pidDownload = 0;
       if (last && now > last.at) {
         const seconds = (now - last.at) / 1000;
-        upload += Math.max(0, current.bytesOut - last.bytesOut) / seconds;
-        download += Math.max(0, current.bytesIn - last.bytesIn) / seconds;
+        pidUpload = Math.max(0, current.bytesOut - last.bytesOut) / seconds;
+        pidDownload = Math.max(0, current.bytesIn - last.bytesIn) / seconds;
+        upload += pidUpload;
+        download += pidDownload;
       }
       this.previous.set(pid, { ...current, at: now });
+      this.rates.set(pid, { uploadBytesPerSec: pidUpload, downloadBytesPerSec: pidDownload });
     }
     for (const pid of [...this.previous.keys()]) {
-      if (!sample.has(pid)) this.previous.delete(pid);
+      if (!sample.has(pid)) {
+        this.previous.delete(pid);
+        this.rates.delete(pid);
+      }
     }
     this.uploadBytesPerSec = upload;
     this.downloadBytesPerSec = download;
+  }
+
+  rateOf(pid: number): TrafficRate {
+    return this.rates.get(pid) ?? { uploadBytesPerSec: 0, downloadBytesPerSec: 0 };
   }
 }

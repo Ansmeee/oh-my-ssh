@@ -1,7 +1,20 @@
+import type { TunnelStatus } from '../../shared/types';
+
 export interface TrayTunnelSummary {
   name: string;
+  status: TunnelStatus;
   startedAt?: number;
+  uploadBytesPerSec?: number;
+  downloadBytesPerSec?: number;
 }
+
+const STATUS_LABEL: Record<TunnelStatus, string> = {
+  stopped: '已停止',
+  starting: '启动中',
+  running: '运行中',
+  stopping: '停止中',
+  failed: '失败',
+};
 
 export function formatDuration(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -18,21 +31,22 @@ export function formatRate(bytesPerSec: number): string {
   return `${(value / (1024 * 1024)).toFixed(1)} MB/s`;
 }
 
-export function formatTrayTitle(options: {
-  tunnels: TrayTunnelSummary[];
-  uploadBytesPerSec: number;
-  downloadBytesPerSec: number;
-  now?: number;
-}): string {
-  if (options.tunnels.length === 0) {
-    return 'Oh-My-SSH · 无运行隧道';
+export function formatTrayTitle(runningCount: number): string {
+  if (runningCount <= 0) return 'Oh-My-SSH';
+  return `Oh-My-SSH · ${runningCount} 运行中`;
+}
+
+export function formatTrayTunnelLabel(tunnel: TrayTunnelSummary, now = Date.now()): string {
+  const parts = [tunnel.name, STATUS_LABEL[tunnel.status]];
+  if (tunnel.status === 'running' && tunnel.startedAt) {
+    parts.push(formatDuration(now - tunnel.startedAt));
   }
-  const now = options.now ?? Date.now();
-  const names = options.tunnels.map((item) => item.name).join(', ');
-  const startedAt = options.tunnels
-    .map((item) => item.startedAt)
-    .filter((value): value is number => typeof value === 'number')
-    .sort((left, right) => left - right)[0];
-  const duration = startedAt ? formatDuration(now - startedAt) : '00:00:00';
-  return `${names} · ${duration} · ↑${formatRate(options.uploadBytesPerSec)} ↓${formatRate(options.downloadBytesPerSec)}`;
+  if (tunnel.status === 'running') {
+    parts.push(`↑${formatRate(tunnel.uploadBytesPerSec ?? 0)} ↓${formatRate(tunnel.downloadBytesPerSec ?? 0)}`);
+  }
+  return parts.join('  ');
+}
+
+export function formatTraySummaryLabel(uploadBytesPerSec: number, downloadBytesPerSec: number): string {
+  return `汇总  ↑${formatRate(uploadBytesPerSec)} ↓${formatRate(downloadBytesPerSec)}`;
 }

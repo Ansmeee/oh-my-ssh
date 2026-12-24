@@ -16,7 +16,7 @@ import { HostKeyService, resolveSiblingBinary } from './engine/ssh/host-key';
 import { registerIpc } from './ipc/register';
 import { registerShutdown } from './lifecycle/shutdown';
 import { sampleProcessTraffic, TrafficRateTracker } from './engine/traffic';
-import { formatTrayTitle } from './lifecycle/tray-status';
+import type { TrayTunnelSummary } from './lifecycle/tray-status';
 import {
   bindWindowChrome,
   destroyTray,
@@ -203,25 +203,29 @@ async function refreshTrayStatus(): Promise<void> {
 async function refreshTrayStatusLocked(): Promise<void> {
   if (!tunnelServiceRef) return;
   const tunnels = tunnelServiceRef.list();
-  const running = tunnelServiceRef
-    .runtimeList()
+  const runtimeById = new Map(tunnelServiceRef.runtimeList().map((item) => [item.tunnelId, item]));
+  const runningPids = [...runtimeById.values()]
     .filter((item) => item.status === 'running')
-    .map((item) => ({
-      name: tunnels.find((tunnel) => tunnel.id === item.tunnelId)?.name ?? item.tunnelId,
-      startedAt: item.startedAt,
-      pid: item.pid,
-    }));
-  const sample = await sampleProcessTraffic(running.map((item) => item.pid).filter((pid): pid is number => Boolean(pid)));
+    .map((item) => item.pid)
+    .filter((pid): pid is number => Boolean(pid));
+  const sample = await sampleProcessTraffic(runningPids);
   trafficRates.update(sample);
-  const title = formatTrayTitle({
-    tunnels: running.map(({ name, startedAt }) => ({ name, startedAt })),
+  const trayTunnels: TrayTunnelSummary[] = tunnels.map((tunnel) => {
+    const runtime = runtimeById.get(tunnel.id);
+    const rate = runtime?.pid ? trafficRates.rateOf(runtime.pid) : undefined;
+    return {
+      name: tunnel.name,
+      status: runtime?.status ?? 'stopped',
+      startedAt: runtime?.startedAt,
+      uploadBytesPerSec: rate?.uploadBytesPerSec,
+      downloadBytesPerSec: rate?.downloadBytesPerSec,
+    };
+  });
+  updateTrayStatus({
+    tunnels: trayTunnels,
     uploadBytesPerSec: trafficRates.uploadBytesPerSec,
     downloadBytesPerSec: trafficRates.downloadBytesPerSec,
   });
-  updateTrayStatus(title);
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setTitle(title);
-  }
 }
 
 function startTrayStatusLoop(): void {
