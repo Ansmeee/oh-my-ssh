@@ -28,7 +28,7 @@
           <el-button @click="detect">重新检测 SSH</el-button>
         </el-form-item>
       </el-form>
-      <p class="muted">关闭主窗口即退出应用，并回收全部 SSH 子进程。V1.0 不在后台保持隧道。</p>
+      <p class="muted">关闭或最小化主窗口后，应用会留在任务栏，隧道继续运行。从任务栏、托盘或菜单栏可重新打开窗口；退出应用时会回收全部 SSH 子进程。</p>
     </div>
   </div>
 </template>

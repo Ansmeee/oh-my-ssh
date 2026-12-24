@@ -53,4 +53,4 @@ Windows / macOS 安装包需在对应系统上构建和验证。macOS 正式发�
 - Main 使用 `spawn(executable, args, { shell: false })`
 - 默认监听 `127.0.0.1`
 - 禁止 `StrictHostKeyChecking=no`，不自动信任 `ssh-keyscan` 结果
-- 关闭主窗口即退出，并停止全部隧道
+- 关闭或最小化主窗口后应用留在任务栏，隧道继续运行；退出应用时停止全部隧道

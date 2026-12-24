@@ -27,6 +27,9 @@ win:
 
 mac:
   icon: resources/icons/icon.png
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
   target:
     - dmg
   category: public.app-category.utilities

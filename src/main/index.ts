@@ -14,7 +14,15 @@ import { ProcessManager } from './engine/process/process-manager';
 import { SshBinaryResolver } from './engine/ssh/binary-resolver';
 import { HostKeyService, resolveSiblingBinary } from './engine/ssh/host-key';
 import { registerIpc } from './ipc/register';
-import { registerShutdown } from './lifecycle/shutdown';
+import { isShuttingDown, registerShutdown } from './lifecycle/shutdown';
+import {
+  bindMinimizeToTaskbar,
+  destroyTray,
+  installAppMenu,
+  installTray,
+  resolveAppIconPath,
+  showMainWindow,
+} from './lifecycle/window';
 import { OsCredentialStore } from './security/credential-store';
 import { HostService } from './services/host-service';
 import { LogService } from './services/log-service';
@@ -38,7 +46,10 @@ function createWindow(): BrowserWindow {
     minHeight: 680,
     center: true,
     title: 'Oh-My-SSH',
+    icon: resolveAppIconPath(),
     autoHideMenuBar: true,
+    minimizable: true,
+    skipTaskbar: false,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       nodeIntegration: false,
@@ -47,6 +58,7 @@ function createWindow(): BrowserWindow {
     },
   });
 
+  bindMinimizeToTaskbar(window, isShuttingDown);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => {
     const allowed = url.startsWith('file://') || url.startsWith('http://localhost:') || url.startsWith('http://127.0.0.1:');
@@ -144,10 +156,28 @@ async function bootstrap(): Promise<void> {
   registerShutdown({
     tunnels: tunnelService,
     processes,
-    onClosed: () => closeDatabase(db),
+    onClosed: () => {
+      destroyTray();
+      closeDatabase(db);
+    },
   });
 }
 
-app.whenReady().then(() => {
-  void bootstrap();
-});
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    showMainWindow(mainWindow);
+  });
+
+  app.whenReady().then(() => {
+    installAppMenu(() => mainWindow);
+    installTray(() => mainWindow);
+    void bootstrap();
+  });
+
+  app.on('activate', () => {
+    showMainWindow(mainWindow);
+  });
+}
