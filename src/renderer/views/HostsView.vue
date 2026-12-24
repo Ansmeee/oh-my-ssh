@@ -42,7 +42,7 @@
             </el-input>
           </el-form-item>
           <el-form-item label="私钥口令">
-            <el-input v-model="form.passphrase" type="password" show-password placeholder="可选，保存到系统密钥库" />
+            <el-input v-model="form.passphrase" type="password" show-password placeholder="可选，保存到本地数据库" />
           </el-form-item>
         </template>
         <el-form-item v-else label="登录密码">
@@ -50,7 +50,7 @@
             v-model="form.password"
             type="password"
             show-password
-            :placeholder="editingId ? '留空则保持原密码' : '保存到系统密钥库'"
+            :placeholder="editingId ? '留空则保持原密码' : '保存到本地数据库'"
           />
         </el-form-item>
       </el-form>

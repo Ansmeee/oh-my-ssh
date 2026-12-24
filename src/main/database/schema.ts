@@ -9,6 +9,7 @@ export const sshHosts = sqliteTable('ssh_hosts', {
   authType: text('auth_type').notNull(),
   privateKeyPath: text('private_key_path'),
   credentialRef: text('credential_ref'),
+  secret: text('secret'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });

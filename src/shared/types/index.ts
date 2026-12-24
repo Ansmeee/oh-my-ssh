@@ -26,7 +26,7 @@ export interface HostConfig {
   username: string;
   authType: AuthType;
   privateKeyPath?: string;
-  credentialRef?: string;
+  hasSecret?: boolean;
   createdAt: number;
   updatedAt: number;
 }

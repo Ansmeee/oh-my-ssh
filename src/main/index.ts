@@ -23,7 +23,7 @@ import {
   resolveAppIconPath,
   showMainWindow,
 } from './lifecycle/window';
-import { OsCredentialStore } from './security/credential-store';
+import { importLegacyKeychainSecrets } from './security/legacy-keychain-import';
 import { HostService } from './services/host-service';
 import { LogService } from './services/log-service';
 import { RollingLogWriter } from './services/rolling-log';
@@ -40,10 +40,15 @@ let mainWindow: BrowserWindow | null = null;
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 1200,
-    height: 760,
-    minWidth: 1200,
-    minHeight: 680,
+    width: 1080,
+    height: 700,
+    minWidth: 1080,
+    minHeight: 700,
+    maxWidth: 1080,
+    maxHeight: 700,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     center: true,
     title: 'Oh-My-SSH',
     icon: resolveAppIconPath(),
@@ -81,6 +86,7 @@ async function bootstrap(): Promise<void> {
 
   const db = openDatabase(path.join(userData, 'ssh-tunnel-manager.db'));
   const hostRepo = new HostRepository(db.db);
+  importLegacyKeychainSecrets(hostRepo);
   const tunnelRepo = new TunnelRepository(db.db);
   const instanceRepo = new InstanceRepository(db.db);
   const logRepo = new LogRepository(db.db);
@@ -100,7 +106,6 @@ async function bootstrap(): Promise<void> {
   );
 
   const processes = new ProcessManager();
-  const credentials = new OsCredentialStore();
   const rolling = new RollingLogWriter(path.join(userData, 'logs', 'ssh'));
   const logs = new LogService(logRepo, rolling, (event) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -109,7 +114,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const tunnelRef: { current?: TunnelService } = {};
-  const hostService = new HostService(hostRepo, tunnelRepo, credentials, () => {
+  const hostService = new HostService(hostRepo, tunnelRepo, () => {
     if (!tunnelRef.current) throw new Error('TunnelService 尚未初始化');
     return tunnelRef.current;
   });
@@ -120,7 +125,6 @@ async function bootstrap(): Promise<void> {
     processes,
     resolver,
     hostKeys,
-    credentials,
     logs,
     path.join(userData, 'ssh'),
   );

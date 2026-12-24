@@ -3,7 +3,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema';
-import { MIGRATION_V1, MIGRATION_V2, MIGRATION_V3 } from './ddl';
+import { MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4 } from './ddl';
 
 export type AppDatabase = BetterSQLite3Database<typeof schema>;
 
@@ -45,6 +45,13 @@ export function runMigrations(sqlite: Database.Database): void {
     sqlite.exec(MIGRATION_V3);
     markApplied(sqlite, 3);
   }
+  if (!appliedVersion(sqlite, 4)) {
+    const columns = sqlite.prepare(`PRAGMA table_info(ssh_hosts)`).all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === 'secret')) {
+      sqlite.exec(MIGRATION_V4);
+    }
+    markApplied(sqlite, 4);
+  }
 }
 
 export function recoverRuntimeState(sqlite: Database.Database, now = Date.now()): void {
@@ -63,6 +70,11 @@ export function recoverRuntimeState(sqlite: Database.Database, now = Date.now())
 export function openDatabase(filePath: string): DatabaseHandle {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const sqlite = new Database(filePath);
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch {
+    // Best-effort on platforms that ignore POSIX modes.
+  }
   runMigrations(sqlite);
   recoverRuntimeState(sqlite);
   const db = drizzle(sqlite, { schema });

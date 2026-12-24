@@ -12,7 +12,6 @@ import {
 import { ProcessManager } from '../../src/main/engine/process/process-manager';
 import { SshBinaryResolver } from '../../src/main/engine/ssh/binary-resolver';
 import { HostKeyService } from '../../src/main/engine/ssh/host-key';
-import { MemoryCredentialStore } from '../../src/main/security/credential-store';
 import { HostService } from '../../src/main/services/host-service';
 import { LogService } from '../../src/main/services/log-service';
 import { RollingLogWriter } from '../../src/main/services/rolling-log';
@@ -41,7 +40,7 @@ export function createTestEngine(): TestEngine {
   const hostKeys = new HostKeyService(path.join(dir, 'known_hosts'), 'ssh-keyscan', 'ssh-keygen');
   const logs = new LogService(logRepo, new RollingLogWriter(path.join(dir, 'logs')), () => undefined);
   const tunnelRef: { current?: TunnelService } = {};
-  const hosts = new HostService(hostRepo, tunnelRepo, new MemoryCredentialStore(), () => {
+  const hosts = new HostService(hostRepo, tunnelRepo, () => {
     if (!tunnelRef.current) throw new Error('TunnelService 尚未初始化');
     return tunnelRef.current;
   });
@@ -52,7 +51,6 @@ export function createTestEngine(): TestEngine {
     processes,
     resolver,
     hostKeys,
-    new MemoryCredentialStore(),
     logs,
     path.join(dir, 'ssh'),
   );

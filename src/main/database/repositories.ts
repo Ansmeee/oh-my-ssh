@@ -19,7 +19,7 @@ function toHost(row: typeof sshHosts.$inferSelect): HostConfig {
     username: row.username,
     authType: row.authType as HostConfig['authType'],
     privateKeyPath: row.privateKeyPath ?? undefined,
-    credentialRef: row.credentialRef ?? undefined,
+    hasSecret: Boolean(row.secret),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -54,7 +54,7 @@ export class HostRepository {
     return row ? toHost(row) : undefined;
   }
 
-  insert(host: HostConfig): HostConfig {
+  insert(host: HostConfig, secret?: string | null): HostConfig {
     this.db.insert(sshHosts).values({
       id: host.id,
       name: host.name,
@@ -63,11 +63,38 @@ export class HostRepository {
       username: host.username,
       authType: host.authType,
       privateKeyPath: host.privateKeyPath ?? null,
-      credentialRef: host.credentialRef ?? null,
+      credentialRef: null,
+      secret: secret ?? null,
       createdAt: host.createdAt,
       updatedAt: host.updatedAt,
     }).run();
-    return host;
+    return { ...host, hasSecret: Boolean(secret) };
+  }
+
+  getSecret(id: string): string | null {
+    const row = this.db.select({ secret: sshHosts.secret }).from(sshHosts).where(eq(sshHosts.id, id)).get();
+    return row?.secret ?? null;
+  }
+
+  getCredentialRef(id: string): string | null {
+    const row = this.db
+      .select({ credentialRef: sshHosts.credentialRef })
+      .from(sshHosts)
+      .where(eq(sshHosts.id, id))
+      .get();
+    return row?.credentialRef ?? null;
+  }
+
+  setSecret(id: string, secret: string | null): void {
+    this.db
+      .update(sshHosts)
+      .set({
+        secret,
+        credentialRef: null,
+        updatedAt: Date.now(),
+      })
+      .where(eq(sshHosts.id, id))
+      .run();
   }
 
   update(host: HostConfig): HostConfig {
@@ -80,7 +107,6 @@ export class HostRepository {
         username: host.username,
         authType: host.authType,
         privateKeyPath: host.privateKeyPath ?? null,
-        credentialRef: host.credentialRef ?? null,
         updatedAt: host.updatedAt,
       })
       .where(eq(sshHosts.id, host.id))

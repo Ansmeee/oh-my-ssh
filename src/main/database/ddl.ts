@@ -162,3 +162,7 @@ ON ssh_hosts(name);
 
 PRAGMA foreign_keys = ON;
 `;
+
+export const MIGRATION_V4 = `
+ALTER TABLE ssh_hosts ADD COLUMN secret TEXT;
+`;

@@ -94,7 +94,7 @@ describe('SshCommandBuilder', () => {
 
     const withPassphrase = buildSshCommand(
       '/usr/bin/ssh',
-      { ...host, credentialRef: 'host:demo:passphrase' },
+      { ...host, hasSecret: true },
       tunnel({ type: 'local' }),
       '/tmp/known_hosts',
     );

@@ -386,6 +386,81 @@ h3 {
   flex: 1;
 }
 
+.dash-tunnel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-content: start;
+  padding: 10px;
+}
+
+.tunnel-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.tunnel-tile.running {
+  border-color: #bbf7d0;
+}
+
+.tunnel-tile.failed {
+  border-color: #fecaca;
+}
+
+.tunnel-tile.starting,
+.tunnel-tile.stopping {
+  border-color: #fde68a;
+}
+
+.tunnel-tile-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tunnel-tile-id {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tunnel-tile-id strong,
+.tunnel-tile-route {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tunnel-tile-id strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tunnel-tile-route,
+.tunnel-tile-meta {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.tunnel-tile-meta {
+  display: flex;
+  gap: 12px;
+  color: var(--text-3);
+}
+
+.tunnel-tile .tunnel-actions {
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+
 .dash-events {
   flex: 0 0 auto;
   max-height: 140px;

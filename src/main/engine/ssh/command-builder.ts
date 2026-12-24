@@ -47,7 +47,7 @@ export function buildBaseSshArgs(options: {
   const { host, knownHostsPath, globalKnownHostsPath } = options;
   // OpenSSH BatchMode=yes disables password/passphrase prompts even when
   // SSH_ASKPASS_REQUIRE=force is set, so askpass never runs.
-  const needsAskpass = host.authType === 'password' || Boolean(host.credentialRef);
+  const needsAskpass = host.authType === 'password' || Boolean(host.hasSecret);
   const args = [
     '-N',
     '-T',

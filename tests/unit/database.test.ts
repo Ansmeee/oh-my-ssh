@@ -162,4 +162,30 @@ describe('database', () => {
       .run();
     closeDatabase(handle);
   });
+
+  it('stores host secrets in sqlite and does not expose them on host records', () => {
+    const handle = tempDb();
+    const hosts = new HostRepository(handle.db);
+    const now = Date.now();
+    hosts.insert(
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'pwd',
+        host: '127.0.0.1',
+        port: 22,
+        username: 'u',
+        authType: 'password',
+        createdAt: now,
+        updatedAt: now,
+      },
+      'db-secret',
+    );
+    const listed = hosts.list()[0];
+    expect(listed.hasSecret).toBe(true);
+    expect(listed).not.toHaveProperty('secret');
+    expect(hosts.getSecret(listed.id)).toBe('db-secret');
+    hosts.setSecret(listed.id, null);
+    expect(hosts.get(listed.id)?.hasSecret).toBe(false);
+    closeDatabase(handle);
+  });
 });

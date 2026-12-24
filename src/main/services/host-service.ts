@@ -3,18 +3,12 @@ import { AppError } from '../errors';
 import { ErrorCodes } from '../../shared/constants/errors';
 import type { HostConfig, HostCreateInput } from '../../shared/types';
 import type { HostRepository, TunnelRepository } from '../database/repositories';
-import type { CredentialStore } from '../security/credential-store';
 import type { TunnelService } from './tunnel-service';
-
-function credentialRefFor(id: string, authType: HostConfig['authType']): string {
-  return authType === 'password' ? `host:${id}:password` : `host:${id}:passphrase`;
-}
 
 export class HostService {
   constructor(
     private readonly hosts: HostRepository,
     private readonly tunnels: TunnelRepository,
-    private readonly credentials: CredentialStore,
     private readonly tunnelService: () => TunnelService,
   ) {}
 
@@ -31,34 +25,32 @@ export class HostService {
   async create(input: HostCreateInput): Promise<HostConfig> {
     const now = Date.now();
     const id = randomUUID();
-    let credentialRef: string | undefined;
+    let secret: string | undefined;
     if (input.authType === 'password') {
       if (!input.password) {
         throw new AppError(ErrorCodes.VALIDATION_ERROR, '密码认证必须提供登录密码');
       }
-      credentialRef = credentialRefFor(id, 'password');
-      await this.credentials.set(credentialRef, input.password);
+      secret = input.password;
     } else {
       if (!input.privateKeyPath) {
         throw new AppError(ErrorCodes.VALIDATION_ERROR, '私钥认证必须提供私钥路径');
       }
-      if (input.passphrase) {
-        credentialRef = credentialRefFor(id, 'private_key');
-        await this.credentials.set(credentialRef, input.passphrase);
-      }
+      if (input.passphrase) secret = input.passphrase;
     }
-    return this.hosts.insert({
-      id,
-      name: input.name,
-      host: input.host,
-      port: input.port,
-      username: input.username,
-      authType: input.authType,
-      privateKeyPath: input.authType === 'private_key' ? input.privateKeyPath : undefined,
-      credentialRef,
-      createdAt: now,
-      updatedAt: now,
-    });
+    return this.hosts.insert(
+      {
+        id,
+        name: input.name,
+        host: input.host,
+        port: input.port,
+        username: input.username,
+        authType: input.authType,
+        privateKeyPath: input.authType === 'private_key' ? input.privateKeyPath : undefined,
+        createdAt: now,
+        updatedAt: now,
+      },
+      secret,
+    );
   }
 
   async update(
@@ -94,33 +86,26 @@ export class HostService {
     if (authType === 'password') {
       const password = typeof input.password === 'string' ? input.password : '';
       if (password) {
-        const ref = credentialRefFor(id, 'password');
-        await this.credentials.set(ref, password);
-        if (current.credentialRef && current.credentialRef !== ref) {
-          await this.credentials.delete(current.credentialRef);
-        }
-        next.credentialRef = ref;
-      } else if (current.authType !== 'password' || !current.credentialRef) {
+        this.hosts.setSecret(id, password);
+        next.hasSecret = true;
+      } else if (current.authType !== 'password' || !current.hasSecret) {
         throw new AppError(ErrorCodes.VALIDATION_ERROR, '密码认证必须提供登录密码');
       } else {
-        next.credentialRef = current.credentialRef;
+        next.hasSecret = true;
       }
     } else if (input.passphrase === null || input.passphrase === '') {
-      if (current.credentialRef) await this.credentials.delete(current.credentialRef);
-      next.credentialRef = undefined;
+      this.hosts.setSecret(id, null);
+      next.hasSecret = false;
     } else if (typeof input.passphrase === 'string') {
-      const ref = credentialRefFor(id, 'private_key');
-      await this.credentials.set(ref, input.passphrase);
-      if (current.credentialRef && current.credentialRef !== ref) {
-        await this.credentials.delete(current.credentialRef);
-      }
-      next.credentialRef = ref;
-    } else if (current.authType === 'password' && current.credentialRef) {
-      await this.credentials.delete(current.credentialRef);
-      next.credentialRef = undefined;
+      this.hosts.setSecret(id, input.passphrase);
+      next.hasSecret = true;
+    } else if (current.authType === 'password') {
+      this.hosts.setSecret(id, null);
+      next.hasSecret = false;
     }
 
-    return this.hosts.update(next);
+    this.hosts.update(next);
+    return this.get(id);
   }
 
   async delete(id: string): Promise<void> {
@@ -133,8 +118,6 @@ export class HostService {
         throw new AppError(ErrorCodes.TUNNEL_RUNNING, '该主机下仍有运行中的隧道，请先停止后再删除');
       }
     }
-    const host = this.get(id);
-    if (host.credentialRef) await this.credentials.delete(host.credentialRef);
     this.hosts.delete(id);
   }
 }

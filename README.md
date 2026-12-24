@@ -9,7 +9,7 @@
 - 启动、停止、重启，多隧道并行
 - 状态机：Stopped / Starting / Running / Stopping / Failed
 - 严格 Host Key 校验与应用专用 `known_hosts`
-- 私钥口令和登录密码保存在系统密钥库，SQLite 只保存 `credentialRef`
+- 私钥口令和登录密码保存在本地 SQLite，不返回给界面
 - 实时日志、端口冲突检测、退出时回收 SSH 子进程
 
 V1.0 不包含：SFTP、远程终端、SSH Session 复用、ProxyJump、多用户同步、单隧道流量统计、云端管理。
@@ -18,7 +18,6 @@ V1.0 不包含：SFTP、远程终端、SSH Session 复用、ProxyJump、多用�
 
 - Node.js 22+
 - 系统 OpenSSH 客户端（`ssh`）
-- Linux 如需保存私钥口令，需要 Secret Service（如 gnome-keyring）
 
 ## 开发
 

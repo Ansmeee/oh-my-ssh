@@ -32,7 +32,6 @@ import {
   reconnectDelayMs,
   shouldRetry,
 } from '../engine/reconnect/policy';
-import type { CredentialStore } from '../security/credential-store';
 import { buildAskpassEnv, createPassphraseFile, ensureAskpassHelper } from '../security/askpass';
 import { redactSecrets } from '../security/redact';
 import type { LogService } from './log-service';
@@ -76,7 +75,6 @@ export class TunnelService extends EventEmitter {
     private readonly processes: ProcessManager,
     private readonly resolver: SshBinaryResolver,
     private readonly hostKeys: HostKeyService,
-    private readonly credentials: CredentialStore,
     private readonly logs: LogService,
     private readonly askpassDir: string,
     private readonly globalKnownHostsPath = os.platform() === 'win32' ? 'NUL' : '/dev/null',
@@ -543,16 +541,10 @@ export class TunnelService extends EventEmitter {
   }
 
   private async buildEnv(host: HostConfig): Promise<NodeJS.ProcessEnv> {
-    if (!host.credentialRef) {
-      if (host.authType === 'password') {
-        throw new AppError(ErrorCodes.AUTH_FAILED, '密码认证主机尚未保存登录密码');
-      }
-      return { ...process.env };
-    }
-    const secret = await this.credentials.get(host.credentialRef);
+    const secret = this.hosts.getSecret(host.id);
     if (!secret) {
       if (host.authType === 'password') {
-        throw new AppError(ErrorCodes.AUTH_FAILED, '无法读取登录密码，请重新保存主机密码');
+        throw new AppError(ErrorCodes.AUTH_FAILED, '密码认证主机尚未保存登录密码');
       }
       return { ...process.env };
     }
