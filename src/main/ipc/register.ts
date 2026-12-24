@@ -45,8 +45,8 @@ function fail(error: unknown): ApiResult<never> {
   };
 }
 
-function assertTrustedSender(event: IpcMainInvokeEvent, window: BrowserWindow): void {
-  if (event.sender !== window.webContents) {
+function assertTrustedSender(event: IpcMainInvokeEvent, window: BrowserWindow | null): void {
+  if (!window || window.isDestroyed() || event.sender !== window.webContents) {
     throw new AppError(ErrorCodes.PERMISSION_DENIED, '拒绝来自非可信窗口的 IPC 请求');
   }
   const url = event.senderFrame?.url ?? '';
@@ -60,11 +60,11 @@ function parse<T>(schema: ZodType<T>, value: unknown): T {
   return schema.parse(value);
 }
 
-export function registerIpc(window: BrowserWindow, services: IpcServices): void {
+export function registerIpc(getWindow: () => BrowserWindow | null, services: IpcServices): void {
   const handle = <T>(channel: string, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<T> | T) => {
     ipcMain.handle(channel, async (event, ...args) => {
       try {
-        assertTrustedSender(event, window);
+        assertTrustedSender(event, getWindow());
         const data = await listener(event, ...args);
         return ok(data);
       } catch (error) {
@@ -129,20 +129,20 @@ export function registerIpc(window: BrowserWindow, services: IpcServices): void 
   });
 
   handle(IpcChannels.dialogOpenPrivateKey, async () => {
-    const result = await dialog.showOpenDialog(window, {
+    const current = getWindow();
+    if (!current || current.isDestroyed()) return null;
+    const result = await dialog.showOpenDialog(current, {
       title: '选择 SSH 私钥',
       properties: ['openFile'],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
 
-  services.tunnels.on('status', (payload) => {
-    if (!window.isDestroyed()) window.webContents.send(IpcChannels.tunnelStatusChanged, payload);
-  });
-  services.tunnels.on('log', (payload) => {
-    if (!window.isDestroyed()) window.webContents.send(IpcChannels.tunnelLog, payload);
-  });
-  services.tunnels.on('processExit', (payload) => {
-    if (!window.isDestroyed()) window.webContents.send(IpcChannels.tunnelProcessExit, payload);
-  });
+  const send = (channel: string, payload: unknown) => {
+    const current = getWindow();
+    if (current && !current.isDestroyed()) current.webContents.send(channel, payload);
+  };
+  services.tunnels.on('status', (payload) => send(IpcChannels.tunnelStatusChanged, payload));
+  services.tunnels.on('log', (payload) => send(IpcChannels.tunnelLog, payload));
+  services.tunnels.on('processExit', (payload) => send(IpcChannels.tunnelProcessExit, payload));
 }

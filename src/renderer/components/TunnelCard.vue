@@ -17,7 +17,7 @@
     </div>
     <div class="tunnel-actions">
       <el-button size="small" :disabled="busy || runtime.status === 'running'" @click="$emit('start')">启动</el-button>
-      <el-button size="small" :disabled="busy || runtime.status === 'stopped'" @click="$emit('stop')">停止</el-button>
+      <el-button size="small" :disabled="runtime.status === 'stopped' || runtime.status === 'stopping'" @click="$emit('stop')">停止</el-button>
       <el-button size="small" :disabled="busy" @click="$emit('restart')">重启</el-button>
       <el-button size="small" @click="$emit('edit')">编辑</el-button>
       <el-button size="small" type="danger" @click="$emit('remove')">删除</el-button>

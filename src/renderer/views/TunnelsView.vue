@@ -18,7 +18,7 @@
         <span class="tunnel-status" :class="runtimeOf(row.id).status">{{ statusLabel(runtimeOf(row.id).status) }}</span>
         <div class="tunnel-actions">
           <el-button size="small" :disabled="busy(row.id) || runtimeOf(row.id).status === 'running'" @click="start(row.id)">启动</el-button>
-          <el-button size="small" :disabled="busy(row.id) || runtimeOf(row.id).status === 'stopped'" @click="stop(row.id)">停止</el-button>
+          <el-button size="small" :disabled="runtimeOf(row.id).status === 'stopped' || runtimeOf(row.id).status === 'stopping'" @click="stop(row.id)">停止</el-button>
           <el-button size="small" :disabled="busy(row.id)" @click="restart(row.id)">重启</el-button>
           <el-button size="small" @click="openEdit(row)">编辑</el-button>
           <el-button size="small" type="danger" @click="remove(row.id)">删除</el-button>

@@ -14,14 +14,17 @@ import { ProcessManager } from './engine/process/process-manager';
 import { SshBinaryResolver } from './engine/ssh/binary-resolver';
 import { HostKeyService, resolveSiblingBinary } from './engine/ssh/host-key';
 import { registerIpc } from './ipc/register';
-import { isShuttingDown, registerShutdown } from './lifecycle/shutdown';
+import { registerShutdown } from './lifecycle/shutdown';
+import { sampleProcessTraffic, TrafficRateTracker } from './engine/traffic';
+import { formatTrayTitle } from './lifecycle/tray-status';
 import {
-  bindMinimizeToTaskbar,
+  bindWindowChrome,
   destroyTray,
   installAppMenu,
   installTray,
   resolveAppIconPath,
   showMainWindow,
+  updateTrayStatus,
 } from './lifecycle/window';
 import { importLegacyKeychainSecrets } from './security/legacy-keychain-import';
 import { HostService } from './services/host-service';
@@ -37,6 +40,10 @@ app.setName('Oh-My-SSH');
 app.setPath('userData', path.join(app.getPath('appData'), 'oh-my-ssh'));
 
 let mainWindow: BrowserWindow | null = null;
+let tunnelServiceRef: TunnelService | null = null;
+let trayTimer: NodeJS.Timeout | null = null;
+let trayRefreshInFlight = false;
+const trafficRates = new TrafficRateTracker();
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -63,7 +70,10 @@ function createWindow(): BrowserWindow {
     },
   });
 
-  bindMinimizeToTaskbar(window, isShuttingDown);
+  bindWindowChrome(window);
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null;
+  });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => {
     const allowed = url.startsWith('file://') || url.startsWith('http://localhost:') || url.startsWith('http://127.0.0.1:');
@@ -142,8 +152,9 @@ async function bootstrap(): Promise<void> {
     });
   });
 
+  tunnelServiceRef = tunnelService;
   mainWindow = createWindow();
-  registerIpc(mainWindow, {
+  registerIpc(() => mainWindow, {
     hosts: hostService,
     tunnels: tunnelService,
     logs,
@@ -156,15 +167,69 @@ async function bootstrap(): Promise<void> {
       }
     },
   });
+  startTrayStatusLoop();
 
   registerShutdown({
     tunnels: tunnelService,
     processes,
     onClosed: () => {
+      if (trayTimer) clearInterval(trayTimer);
+      trayTimer = null;
       destroyTray();
       closeDatabase(db);
     },
   });
+}
+
+function ensureMainWindow(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    showMainWindow(mainWindow);
+    return;
+  }
+  if (!tunnelServiceRef) return;
+  mainWindow = createWindow();
+}
+
+async function refreshTrayStatus(): Promise<void> {
+  if (!tunnelServiceRef || trayRefreshInFlight) return;
+  trayRefreshInFlight = true;
+  try {
+    await refreshTrayStatusLocked();
+  } finally {
+    trayRefreshInFlight = false;
+  }
+}
+
+async function refreshTrayStatusLocked(): Promise<void> {
+  if (!tunnelServiceRef) return;
+  const tunnels = tunnelServiceRef.list();
+  const running = tunnelServiceRef
+    .runtimeList()
+    .filter((item) => item.status === 'running')
+    .map((item) => ({
+      name: tunnels.find((tunnel) => tunnel.id === item.tunnelId)?.name ?? item.tunnelId,
+      startedAt: item.startedAt,
+      pid: item.pid,
+    }));
+  const sample = await sampleProcessTraffic(running.map((item) => item.pid).filter((pid): pid is number => Boolean(pid)));
+  trafficRates.update(sample);
+  const title = formatTrayTitle({
+    tunnels: running.map(({ name, startedAt }) => ({ name, startedAt })),
+    uploadBytesPerSec: trafficRates.uploadBytesPerSec,
+    downloadBytesPerSec: trafficRates.downloadBytesPerSec,
+  });
+  updateTrayStatus(title);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitle(title);
+  }
+}
+
+function startTrayStatusLoop(): void {
+  if (trayTimer) return;
+  void refreshTrayStatus();
+  trayTimer = setInterval(() => {
+    void refreshTrayStatus();
+  }, 1000);
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -172,16 +237,20 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    showMainWindow(mainWindow);
+    ensureMainWindow();
   });
 
   app.whenReady().then(() => {
-    installAppMenu(() => mainWindow);
-    installTray(() => mainWindow);
+    installAppMenu(() => ensureMainWindow());
+    installTray(() => ensureMainWindow());
     void bootstrap();
   });
 
   app.on('activate', () => {
-    showMainWindow(mainWindow);
+    ensureMainWindow();
+  });
+
+  app.on('window-all-closed', () => {
+    // Keep tunnels and the tray summary alive after the main window closes.
   });
 }

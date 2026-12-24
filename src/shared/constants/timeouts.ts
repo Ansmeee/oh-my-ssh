@@ -1,0 +1,5 @@
+export const SSH_CONNECT_TIMEOUT_SEC = 30;
+export const SSH_TEST_TIMEOUT_MS = 45_000;
+export const TUNNEL_START_TIMEOUT_MS = 60_000;
+export const SSH_SERVER_ALIVE_INTERVAL_SEC = 60;
+export const SSH_SERVER_ALIVE_COUNT_MAX = 6;

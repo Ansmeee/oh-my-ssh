@@ -1,4 +1,9 @@
 import type { HostConfig, TunnelConfig } from '../../../shared/types';
+import {
+  SSH_CONNECT_TIMEOUT_SEC,
+  SSH_SERVER_ALIVE_COUNT_MAX,
+  SSH_SERVER_ALIVE_INTERVAL_SEC,
+} from '../../../shared/constants/timeouts';
 
 export interface SshCommand {
   executable: string;
@@ -56,11 +61,11 @@ export function buildBaseSshArgs(options: {
     '-o',
     'ExitOnForwardFailure=yes',
     '-o',
-    'ServerAliveInterval=30',
+    `ServerAliveInterval=${SSH_SERVER_ALIVE_INTERVAL_SEC}`,
     '-o',
-    'ServerAliveCountMax=3',
+    `ServerAliveCountMax=${SSH_SERVER_ALIVE_COUNT_MAX}`,
     '-o',
-    'ConnectTimeout=10',
+    `ConnectTimeout=${SSH_CONNECT_TIMEOUT_SEC}`,
     '-o',
     'StrictHostKeyChecking=yes',
     '-o',

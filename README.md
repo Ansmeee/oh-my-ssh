@@ -12,7 +12,7 @@
 - 私钥口令和登录密码保存在本地 SQLite，不返回给界面
 - 实时日志、端口冲突检测、退出时回收 SSH 子进程
 
-V1.0 不包含：SFTP、远程终端、SSH Session 复用、ProxyJump、多用户同步、单隧道流量统计、云端管理。
+V1.0 不包含：SFTP、远程终端、SSH Session 复用、ProxyJump、多用户同步、云端管理。任务栏展示当前运行隧道的汇总上下行速率。
 
 ## 环境要求
 
@@ -52,4 +52,4 @@ Windows / macOS 安装包需在对应系统上构建和验证。macOS 正式发�
 - Main 使用 `spawn(executable, args, { shell: false })`
 - 默认监听 `127.0.0.1`
 - 禁止 `StrictHostKeyChecking=no`，不自动信任 `ssh-keyscan` 结果
-- 关闭或最小化主窗口后应用留在任务栏，隧道继续运行；退出应用时停止全部隧道
+- 关闭主窗口后应用留在任务栏，并显示运行中隧道名称、时长和上下行速率；退出应用时停止全部隧道

@@ -20,10 +20,10 @@ import { buildSshCommand, buildTestConnectionCommand } from '../engine/ssh/comma
 import { HostKeyService } from '../engine/ssh/host-key';
 import {
   checkPortFree,
+  checkPortListening,
   needsLocalListenCheck,
   parseSshOutput,
   probeTarget,
-  waitForLocalListen,
 } from '../engine/ssh/readiness';
 import { assertTransition, isActive, isBusy } from '../engine/ssh/state-machine';
 import {
@@ -35,11 +35,13 @@ import {
 import { buildAskpassEnv, createPassphraseFile, ensureAskpassHelper } from '../security/askpass';
 import { redactSecrets } from '../security/redact';
 import type { LogService } from './log-service';
+import { SSH_TEST_TIMEOUT_MS, TUNNEL_START_TIMEOUT_MS } from '../../shared/constants/timeouts';
 import fs from 'node:fs';
 
 interface RuntimeState extends TunnelRuntime {
   stderr: string;
   userStop: boolean;
+  startTimedOut: boolean;
   readyAuthenticated: boolean;
   readyForward: boolean;
 }
@@ -57,6 +59,7 @@ function emptyRuntime(tunnelId: string): RuntimeState {
     targetReachability: 'unknown',
     stderr: '',
     userStop: false,
+    startTimedOut: false,
     readyAuthenticated: false,
     readyForward: false,
   };
@@ -66,6 +69,7 @@ export class TunnelService extends EventEmitter {
   private readonly runtimes = new Map<string, RuntimeState>();
   private readonly locks = new Map<string, Promise<unknown>>();
   private readonly reconnectTimers = new Map<string, NodeJS.Timeout>();
+  private readonly startTimers = new Map<string, NodeJS.Timeout>();
   private shuttingDown = false;
 
   constructor(
@@ -167,6 +171,14 @@ export class TunnelService extends EventEmitter {
   }
 
   async stop(id: string): Promise<void> {
+    const runtime = this.getRuntime(id);
+    if (runtime.status === 'starting') {
+      runtime.userStop = true;
+      this.clearStartTimer(id);
+      if (runtime.instanceId && this.processes.get(runtime.instanceId)) {
+        await this.processes.stop(runtime.instanceId);
+      }
+    }
     await this.serialize(id, () => this.stopLocked(id, true));
   }
 
@@ -201,7 +213,7 @@ export class TunnelService extends EventEmitter {
       this.globalKnownHostsPath,
     );
     const env = await this.buildEnv(host);
-    const result = await this.runOnce(command.executable, command.args, env, 15000);
+    const result = await this.runOnce(command.executable, command.args, env, SSH_TEST_TIMEOUT_MS);
     this.cleanupAskpass(env);
     if (result.code === 0) return true;
     const message = redactSecrets(result.stderr || result.stdout || '连接失败');
@@ -249,14 +261,16 @@ export class TunnelService extends EventEmitter {
       this.globalKnownHostsPath,
     );
 
+    runtime.userStop = false;
+    runtime.startTimedOut = false;
     this.transition(id, 'starting', reconnectCount ? '正在自动重连' : '正在启动隧道');
     const instanceId = randomUUID();
     const now = Date.now();
     runtime.instanceId = instanceId;
     runtime.stderr = '';
-    runtime.userStop = false;
     runtime.readyAuthenticated = false;
     runtime.readyForward = false;
+    this.armStartTimer(id);
     runtime.reconnectCount = reconnectCount;
     runtime.errorMessage = undefined;
     runtime.targetReachability = 'unknown';
@@ -276,8 +290,10 @@ export class TunnelService extends EventEmitter {
       message: `开始启动隧道 ${tunnel.name}`,
     });
 
-    const env = await this.buildEnv(host);
+    let env: NodeJS.ProcessEnv | undefined;
     try {
+      env = await this.buildEnv(host);
+      this.assertStartActive(id);
       const managed = this.processes.start(instanceId, command.executable, command.args, { env });
       runtime.pid = managed.child.pid;
       this.instances.update({
@@ -288,8 +304,10 @@ export class TunnelService extends EventEmitter {
         reconnectCount,
         updatedAt: Date.now(),
       });
-      await this.waitUntilReady(id, tunnel, 20000);
+      await this.waitUntilReady(id, tunnel, TUNNEL_START_TIMEOUT_MS);
+      this.assertStartActive(id);
       this.cleanupAskpass(env);
+      this.clearStartTimer(id);
       runtime.startedAt = Date.now();
       runtime.pid = managed.child.pid;
       this.transition(id, 'running', 'SSH 转发已建立');
@@ -310,8 +328,20 @@ export class TunnelService extends EventEmitter {
       });
       void this.refreshTargetReachability(id);
     } catch (error) {
-      this.cleanupAskpass(env);
-      const message = error instanceof Error ? error.message : '启动失败';
+      if (env) this.cleanupAskpass(env);
+      this.clearStartTimer(id);
+      if (runtime.userStop) {
+        await this.stopLocked(id, true);
+        return;
+      }
+      if (this.getRuntime(id).status !== 'starting') {
+        return;
+      }
+      const message = runtime.startTimedOut
+        ? '等待隧道就绪超时'
+        : error instanceof Error
+          ? error.message
+          : '启动失败';
       await this.failStart(id, message);
       throw error instanceof AppError ? error : new AppError(ErrorCodes.CONNECTION_FAILED, message);
     }
@@ -324,16 +354,18 @@ export class TunnelService extends EventEmitter {
     const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
+      this.assertStartActive(tunnelId);
       if (!this.processes.get(instanceId)) {
         throw new AppError(ErrorCodes.CONNECTION_FAILED, runtime.stderr.trim() || 'SSH 进程已退出，隧道未能就绪');
       }
-      if (runtime.readyAuthenticated && (tunnel.type === 'remote' ? runtime.readyForward : true)) {
-        if (needsLocalListenCheck(tunnel.type)) {
-          const listening = await waitForLocalListen(tunnel.localHost, tunnel.localPort, 1200);
-          if (listening) return;
-        } else if (runtime.readyForward) {
-          return;
-        }
+      if (needsLocalListenCheck(tunnel.type)) {
+        const listening = await checkPortListening(
+          tunnel.localHost === '0.0.0.0' || tunnel.localHost === '::' ? '127.0.0.1' : tunnel.localHost,
+          tunnel.localPort,
+        );
+        if (listening) return;
+      } else if (runtime.readyAuthenticated && runtime.readyForward) {
+        return;
       }
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
@@ -344,6 +376,7 @@ export class TunnelService extends EventEmitter {
   private async stopLocked(id: string, userStop: boolean): Promise<void> {
     const runtime = this.getRuntime(id);
     this.clearReconnect(id);
+    this.clearStartTimer(id);
     runtime.userStop = userStop;
     if (runtime.status === 'stopped') return;
     if (runtime.status === 'failed' && !runtime.instanceId) {
@@ -387,6 +420,7 @@ export class TunnelService extends EventEmitter {
 
   private async failStart(id: string, message: string): Promise<void> {
     const runtime = this.getRuntime(id);
+    this.clearStartTimer(id);
     const clean = redactSecrets(message);
     if (runtime.instanceId) {
       await this.processes.stop(runtime.instanceId);
@@ -663,5 +697,35 @@ export class TunnelService extends EventEmitter {
     const timer = this.reconnectTimers.get(id);
     if (timer) clearTimeout(timer);
     this.reconnectTimers.delete(id);
+  }
+
+  private armStartTimer(id: string): void {
+    this.clearStartTimer(id);
+    const timer = setTimeout(() => {
+      this.startTimers.delete(id);
+      const runtime = this.getRuntime(id);
+      if (runtime.status !== 'starting') return;
+      runtime.startTimedOut = true;
+      if (runtime.instanceId) {
+        void this.processes.stop(runtime.instanceId);
+      }
+    }, TUNNEL_START_TIMEOUT_MS);
+    this.startTimers.set(id, timer);
+  }
+
+  private clearStartTimer(id: string): void {
+    const timer = this.startTimers.get(id);
+    if (timer) clearTimeout(timer);
+    this.startTimers.delete(id);
+  }
+
+  private assertStartActive(id: string): void {
+    const runtime = this.getRuntime(id);
+    if (runtime.userStop) {
+      throw new AppError(ErrorCodes.CONNECTION_FAILED, '启动已取消');
+    }
+    if (runtime.startTimedOut) {
+      throw new AppError(ErrorCodes.CONNECTION_FAILED, '等待隧道就绪超时');
+    }
   }
 }

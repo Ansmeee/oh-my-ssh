@@ -17,17 +17,18 @@ export function showMainWindow(window: BrowserWindow | null): void {
   window.focus();
 }
 
-export function bindMinimizeToTaskbar(window: BrowserWindow, isQuitting: () => boolean): void {
+export function bindWindowChrome(window: BrowserWindow): void {
   window.setMinimizable(true);
   window.setSkipTaskbar(false);
-  window.on('close', (event) => {
-    if (isQuitting()) return;
-    event.preventDefault();
-    window.minimize();
-  });
 }
 
-export function installAppMenu(getWindow: () => BrowserWindow | null): void {
+export function updateTrayStatus(title: string): void {
+  if (!tray || tray.isDestroyed()) return;
+  tray.setTitle(title);
+  tray.setToolTip(title);
+}
+
+export function installAppMenu(openWindow: () => void): void {
   const isMac = process.platform === 'darwin';
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(isMac ? [{ role: 'appMenu' as const }] : []),
@@ -37,7 +38,7 @@ export function installAppMenu(getWindow: () => BrowserWindow | null): void {
       submenu: [
         {
           label: '显示主窗口',
-          click: () => showMainWindow(getWindow()),
+          click: () => openWindow(),
         },
         { role: 'minimize' },
         { type: 'separator' },
@@ -48,17 +49,18 @@ export function installAppMenu(getWindow: () => BrowserWindow | null): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-export function installTray(getWindow: () => BrowserWindow | null): Tray {
+export function installTray(openWindow: () => void): Tray {
   if (tray && !tray.isDestroyed()) return tray;
 
   const icon = nativeImage.createFromPath(resolveAppIconPath()).resize({ width: 18, height: 18 });
   tray = new Tray(icon);
+  tray.setTitle('Oh-My-SSH · 无运行隧道');
   tray.setToolTip('Oh-My-SSH');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {
         label: '显示主窗口',
-        click: () => showMainWindow(getWindow()),
+        click: () => openWindow(),
       },
       { type: 'separator' },
       {
@@ -67,7 +69,7 @@ export function installTray(getWindow: () => BrowserWindow | null): Tray {
       },
     ]),
   );
-  tray.on('click', () => showMainWindow(getWindow()));
+  tray.on('click', () => openWindow());
   return tray;
 }
 

@@ -43,6 +43,9 @@ describe('SshCommandBuilder', () => {
     expect(command.args).toContain('-L');
     expect(command.args).toContain('127.0.0.1:13306:db.internal:3306');
     expect(command.args).toContain('StrictHostKeyChecking=yes');
+    expect(command.args).toContain('ConnectTimeout=30');
+    expect(command.args).toContain('ServerAliveInterval=60');
+    expect(command.args).toContain('ServerAliveCountMax=6');
     expect(command.args).toContain('BatchMode=yes');
     expect(command.args.at(-1)).toBe('alice@example.com');
     expect(command.args.join(' ')).not.toContain(';');
