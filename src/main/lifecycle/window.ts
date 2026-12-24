@@ -2,7 +2,6 @@ import path from 'node:path';
 import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron';
 import {
   formatTraySummaryLabel,
-  formatTrayTitle,
   formatTrayTunnelLabel,
   type TrayTunnelSummary,
 } from './tray-status';
@@ -39,13 +38,12 @@ export function updateTrayStatus(options: {
   if (!tray || tray.isDestroyed()) return;
   const now = options.now ?? Date.now();
   const runningCount = options.tunnels.filter((item) => item.status === 'running').length;
-  const title = formatTrayTitle(runningCount);
   const labels = options.tunnels.map((item) => formatTrayTunnelLabel(item, now));
   const summary = runningCount > 0 ? formatTraySummaryLabel(options.uploadBytesPerSec, options.downloadBytesPerSec) : '';
-  const menuKey = [title, ...labels, summary].join('\n');
+  const menuKey = [...labels, summary].join('\n');
 
-  tray.setTitle(title);
-  tray.setToolTip(title);
+  tray.setTitle('');
+  tray.setToolTip('Oh-My-SSH');
   if (menuKey === lastMenuKey) return;
   lastMenuKey = menuKey;
 

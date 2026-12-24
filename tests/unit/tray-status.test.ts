@@ -3,7 +3,6 @@ import {
   formatDuration,
   formatRate,
   formatTraySummaryLabel,
-  formatTrayTitle,
   formatTrayTunnelLabel,
 } from '../../src/main/lifecycle/tray-status';
 import { parseNettopCsv, TrafficRateTracker } from '../../src/main/engine/traffic';
@@ -13,11 +12,6 @@ describe('tray status', () => {
     expect(formatDuration(3661_000)).toBe('01:01:01');
     expect(formatRate(512)).toBe('512 B/s');
     expect(formatRate(2048)).toBe('2.0 KB/s');
-  });
-
-  it('keeps the tray title short', () => {
-    expect(formatTrayTitle(0)).toBe('Oh-My-SSH');
-    expect(formatTrayTitle(2)).toBe('Oh-My-SSH · 2 运行中');
   });
 
   it('lists each tunnel status in the tray menu', () => {

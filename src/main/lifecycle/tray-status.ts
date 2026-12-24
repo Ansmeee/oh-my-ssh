@@ -31,11 +31,6 @@ export function formatRate(bytesPerSec: number): string {
   return `${(value / (1024 * 1024)).toFixed(1)} MB/s`;
 }
 
-export function formatTrayTitle(runningCount: number): string {
-  if (runningCount <= 0) return 'Oh-My-SSH';
-  return `Oh-My-SSH · ${runningCount} 运行中`;
-}
-
 export function formatTrayTunnelLabel(tunnel: TrayTunnelSummary, now = Date.now()): string {
   const parts = [tunnel.name, STATUS_LABEL[tunnel.status]];
   if (tunnel.status === 'running' && tunnel.startedAt) {
