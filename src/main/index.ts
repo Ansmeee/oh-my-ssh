@@ -1,0 +1,153 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { app, BrowserWindow, session } from 'electron';
+import log from 'electron-log/main';
+import { closeDatabase, openDatabase } from './database/client';
+import {
+  HostRepository,
+  InstanceRepository,
+  LogRepository,
+  SettingsRepository,
+  TunnelRepository,
+} from './database/repositories';
+import { ProcessManager } from './engine/process/process-manager';
+import { SshBinaryResolver } from './engine/ssh/binary-resolver';
+import { HostKeyService, resolveSiblingBinary } from './engine/ssh/host-key';
+import { registerIpc } from './ipc/register';
+import { registerShutdown } from './lifecycle/shutdown';
+import { OsCredentialStore } from './security/credential-store';
+import { HostService } from './services/host-service';
+import { LogService } from './services/log-service';
+import { RollingLogWriter } from './services/rolling-log';
+import { SshService } from './services/ssh-service';
+import { TunnelService } from './services/tunnel-service';
+import { IpcChannels } from '../shared/constants/ipc';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+app.setName('Oh-My-SSH');
+app.setPath('userData', path.join(app.getPath('appData'), 'oh-my-ssh'));
+
+let mainWindow: BrowserWindow | null = null;
+
+function createWindow(): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1200,
+    height: 760,
+    minWidth: 1200,
+    minHeight: 680,
+    center: true,
+    title: 'Oh-My-SSH',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, url) => {
+    const allowed = url.startsWith('file://') || url.startsWith('http://localhost:') || url.startsWith('http://127.0.0.1:');
+    if (!allowed) event.preventDefault();
+  });
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void window.loadURL(process.env.ELECTRON_RENDERER_URL);
+  } else {
+    void window.loadFile(path.join(__dirname, '../renderer/index.html'));
+  }
+  return window;
+}
+
+async function bootstrap(): Promise<void> {
+  const userData = app.getPath('userData');
+  log.initialize();
+  log.transports.file.resolvePathFn = () => path.join(userData, 'logs', 'app.log');
+  log.info('Oh-My-SSH starting');
+
+  const db = openDatabase(path.join(userData, 'ssh-tunnel-manager.db'));
+  const hostRepo = new HostRepository(db.db);
+  const tunnelRepo = new TunnelRepository(db.db);
+  const instanceRepo = new InstanceRepository(db.db);
+  const logRepo = new LogRepository(db.db);
+  const settingsRepo = new SettingsRepository(db.db);
+  settingsRepo.update({});
+
+  const settings = settingsRepo.get();
+  logRepo.purgeOlderThan(Date.now() - settings.logRetentionDays * 24 * 60 * 60 * 1000);
+
+  const resolver = new SshBinaryResolver(() => settingsRepo.get().sshPath || undefined);
+  const sshInfo = await resolver.detect();
+  const sshPath = sshInfo.path || (process.platform === 'win32' ? 'ssh.exe' : 'ssh');
+  const hostKeys = new HostKeyService(
+    path.join(userData, 'ssh', 'known_hosts'),
+    resolveSiblingBinary(sshPath, 'ssh-keyscan'),
+    resolveSiblingBinary(sshPath, 'ssh-keygen'),
+  );
+
+  const processes = new ProcessManager();
+  const credentials = new OsCredentialStore();
+  const rolling = new RollingLogWriter(path.join(userData, 'logs', 'ssh'));
+  const logs = new LogService(logRepo, rolling, (event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IpcChannels.tunnelLog, event);
+    }
+  });
+
+  const tunnelRef: { current?: TunnelService } = {};
+  const hostService = new HostService(hostRepo, tunnelRepo, credentials, () => {
+    if (!tunnelRef.current) throw new Error('TunnelService 尚未初始化');
+    return tunnelRef.current;
+  });
+  const tunnelService = new TunnelService(
+    tunnelRepo,
+    hostRepo,
+    instanceRepo,
+    processes,
+    resolver,
+    hostKeys,
+    credentials,
+    logs,
+    path.join(userData, 'ssh'),
+  );
+  tunnelRef.current = tunnelService;
+  const sshService = new SshService(resolver, hostRepo, hostKeys, tunnelService);
+
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [
+          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*",
+        ],
+      },
+    });
+  });
+
+  mainWindow = createWindow();
+  registerIpc(mainWindow, {
+    hosts: hostService,
+    tunnels: tunnelService,
+    logs,
+    ssh: sshService,
+    settings: settingsRepo,
+    onSettingsChanged: async () => {
+      const env = await resolver.detect();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IpcChannels.sshEnvironmentChanged, env);
+      }
+    },
+  });
+
+  registerShutdown({
+    tunnels: tunnelService,
+    processes,
+    onClosed: () => closeDatabase(db),
+  });
+}
+
+app.whenReady().then(() => {
+  void bootstrap();
+});
